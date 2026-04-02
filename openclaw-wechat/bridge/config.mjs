@@ -10,6 +10,8 @@ const CONFIG_DIR = path.join(os.homedir(), '.openclaw');
 const CONFIG_FILE = path.join(CONFIG_DIR, 'openclaw-wechat.json');
 const SECRETS_DIR = path.join(CONFIG_DIR, 'secrets');
 const AUTH_KEY_FILE = path.join(SECRETS_DIR, 'wechat_auth_key');
+const GEWE_TOKEN_FILE = path.join(SECRETS_DIR, 'gewe_token');
+const GEWE_APPID_FILE = path.join(SECRETS_DIR, 'gewe_appid');
 const ALLOWED_USERS_FILE = path.join(SECRETS_DIR, 'wechat_allowed_users.json');
 const PAIRING_CODE_FILE = path.join(SECRETS_DIR, 'wechat_pairing_code');
 const DATA_DIR = path.join(CONFIG_DIR, 'data');
@@ -19,10 +21,11 @@ const LOGS_DIR = path.join(CONFIG_DIR, 'logs');
  * 默认配置
  */
 const DEFAULT_CONFIG = {
-  // 微信服务配置
+  // GeweChat 服务配置
   wechatService: {
     host: '127.0.0.1',
-    port: 8099,
+    port: 2531,
+    callbackPort: 9988,
     autoStart: true,
     dataDir: DATA_DIR,
   },
@@ -104,7 +107,7 @@ function saveConfig(config) {
 }
 
 /**
- * 获取授权码
+ * 获取授权码 (legacy)
  */
 function getAuthKey() {
   if (fs.existsSync(AUTH_KEY_FILE)) {
@@ -114,11 +117,47 @@ function getAuthKey() {
 }
 
 /**
- * 保存授权码
+ * 保存授权码 (legacy)
  */
 function saveAuthKey(authKey) {
   ensureDirs();
   fs.writeFileSync(AUTH_KEY_FILE, authKey, 'utf-8');
+}
+
+/**
+ * 获取 GeweChat Token
+ */
+function getGeweToken() {
+  if (fs.existsSync(GEWE_TOKEN_FILE)) {
+    return fs.readFileSync(GEWE_TOKEN_FILE, 'utf-8').trim();
+  }
+  return null;
+}
+
+/**
+ * 保存 GeweChat Token
+ */
+function saveGeweToken(token) {
+  ensureDirs();
+  fs.writeFileSync(GEWE_TOKEN_FILE, token, 'utf-8');
+}
+
+/**
+ * 获取 GeweChat AppId
+ */
+function getGeweAppId() {
+  if (fs.existsSync(GEWE_APPID_FILE)) {
+    return fs.readFileSync(GEWE_APPID_FILE, 'utf-8').trim();
+  }
+  return null;
+}
+
+/**
+ * 保存 GeweChat AppId
+ */
+function saveGeweAppId(appId) {
+  ensureDirs();
+  fs.writeFileSync(GEWE_APPID_FILE, appId, 'utf-8');
 }
 
 /**
@@ -212,6 +251,10 @@ export {
   saveConfig,
   getAuthKey,
   saveAuthKey,
+  getGeweToken,
+  saveGeweToken,
+  getGeweAppId,
+  saveGeweAppId,
   getLogPaths,
   getPaths,
   ensureDirs,

@@ -3,7 +3,7 @@
  * 连接微信 iPad 协议服务和 OpenClaw Gateway
  */
 
-import { loadConfig, saveConfig, getAuthKey, saveAuthKey, getAllowedUsers, addAllowedUser, isUserAllowed, getPairingCode, getPaths } from './config.mjs';
+import { loadConfig, saveConfig, getGeweToken, saveGeweToken, getGeweAppId, saveGeweAppId, getAllowedUsers, addAllowedUser, isUserAllowed, getPairingCode, getPaths } from './config.mjs';
 import * as logger from './logger.mjs';
 import { delay, parseImageXml } from './utils.mjs';
 import { randomBytes } from 'node:crypto';
@@ -40,7 +40,7 @@ class Bridge {
     // 设置日志级别
     logger.setLevel(this.config.logging.level);
 
-    logger.title('OpenClaw 微信桥接器');
+    logger.title('OpenClaw 微信桥接器 (GeweChat)');
     logger.info(`版本: ${VERSION}`);
 
     // 首次运行检查
@@ -50,35 +50,32 @@ class Bridge {
       process.exit(1);
     }
 
-    // 检查授权码
-    let authKey = getAuthKey();
-    if (!authKey) {
-      logger.warn('未找到授权码，正在生成...');
-      await this.genAndSaveAuthKey();
-      authKey = getAuthKey();
-    }
+    // 加载 GeweChat 凭证
+    const geweToken = getGeweToken() || '';
+    const geweAppId = getGeweAppId() || '';
 
-    this.config.wechatService.authKey = authKey;
+    this.config.wechatService.geweToken = geweToken;
+    this.config.wechatService.appId = geweAppId;
+
     logger.info('配置加载成功');
+    if (geweToken) {
+      logger.info(`GeweChat Token: ${geweToken.substring(0, 8)}...`);
+    }
+    if (geweAppId) {
+      logger.info(`GeweChat AppId: ${geweAppId.substring(0, 8)}...`);
+    }
   }
 
   /**
-   * 生成并保存授权码
+   * 获取并保存 GeweChat Token
    */
-  async genAndSaveAuthKey() {
-    const wechat = new WechatService({
-      ...this.config.wechatService,
-      adminKey: 'daidai',
-    });
-
+  async ensureGeweToken() {
     try {
-      logger.info('正在生成授权码...');
-      const authKey = await wechat.genAuthKey(1, 365);
-      saveAuthKey(authKey);
-      logger.success(`授权码已生成: ${authKey}`);
-      return authKey;
+      const token = await this.wechat.ensureToken();
+      saveGeweToken(token);
+      return token;
     } catch (error) {
-      logger.error('生成授权码失败', error.message);
+      logger.error('获取 GeweChat Token 失败', error.message);
       throw error;
     }
   }
@@ -125,24 +122,29 @@ class Bridge {
   }
 
   /**
-   * 检查并启动微信服务
+   * 检查 GeweChat 服务并初始化
    */
   async checkAndStartWechatService() {
-    logger.info('检查微信服务状态...');
+    logger.info('检查 GeweChat 服务状态...');
 
     this.wechat = new WechatService({
       ...this.config.wechatService,
-      authKey: this.config.wechatService.authKey || getAuthKey(),
     });
+
+    // 确保有 Token
+    if (!this.wechat.geweToken) {
+      logger.warn('未找到 GeweChat Token，正在获取...');
+      await this.ensureGeweToken();
+    }
 
     // 检查服务是否运行
     try {
       await this.wechat.getLoginStatus();
-      logger.success('微信服务正在运行');
+      logger.success('GeweChat 服务正在运行');
     } catch (error) {
-      logger.warn('微信服务未运行，请先启动微信服务');
-      logger.info('运行: ./scripts/start.sh (Windows: start.bat)');
-      throw new Error('微信服务未运行');
+      logger.warn('GeweChat 服务未运行');
+      logger.info('请确认 Docker 容器在运行: docker ps | grep gewechat');
+      throw new Error('GeweChat 服务未运行');
     }
   }
 
@@ -166,8 +168,10 @@ class Bridge {
     const wakeUpSuccess = await this.wechat.wakeUpLogin();
 
     if (wakeUpSuccess) {
-      // 唤醒登录成功，等待登录完成
-      await this.wechat.waitForLogin();
+      // 重连成功，保存 appId
+      if (this.wechat.appId) {
+        saveGeweAppId(this.wechat.appId);
+      }
       return;
     }
 
@@ -185,7 +189,15 @@ class Bridge {
 
     try {
       await this.wechat.getLoginQrCode();
+      // 保存 appId（getLoginQrCode 会返回）
+      if (this.wechat.appId) {
+        saveGeweAppId(this.wechat.appId);
+      }
       await this.wechat.waitForLogin();
+      // 登录成功后再次保存（确保最新状态）
+      if (this.wechat.appId) {
+        saveGeweAppId(this.wechat.appId);
+      }
     } catch (error) {
       logger.error('登录超时或失败', error.message);
       throw error;
@@ -288,14 +300,13 @@ class Bridge {
       // 处理图片消息
       if (message.type === 'image' && message.msgId) {
         logger.info('检测到图片消息，尝试下载...');
-        
-        const imageInfo = parseImageXml(message.content);
-        if (imageInfo && imageInfo.length > 0) {
+
+        // GeweChat: 用原始 XML 调用 downloadImage
+        const rawXml = message.rawXml || message.content;
+        if (rawXml) {
           const imagePath = await this.downloadAndSaveImage({
-            msgId: message.msgId,
-            totalLen: imageInfo.hdlength || imageInfo.length,
-            fromUser: message.from,
-            toUser: message.to,
+            xml: rawXml,
+            type: 2, // HD
           });
 
           if (imagePath) {

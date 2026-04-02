@@ -1,4 +1,4 @@
-FROM golang:alpine AS builder
+FROM docker.1ms.run/golang:alpine AS builder
 
 LABEL stage=gobuilder
 
@@ -15,7 +15,7 @@ COPY . .
 RUN go build -ldflags="-s -w" -o /app/main ./main.go
 
 
-FROM alpine
+FROM docker.1ms.run/alpine
 
 RUN apk update --no-cache && apk add --no-cache ca-certificates
 COPY --from=builder /usr/share/zoneinfo/Asia/Shanghai /usr/share/zoneinfo/Asia/Shanghai

@@ -3,10 +3,11 @@ version: "3.8"
 services:
   # MySQL 数据库（ARM64 原生支持，带 utf8mb4 字符集）
   mysql:
-    image: mysql:8.0
-    container_name: my-mysql
+    image: docker.1ms.run/mysql:8.0
+    container_name: wechat-mysql
     restart: always
-    network_mode: host
+    ports:
+      - "3306:3306"
     environment:
       MYSQL_ROOT_PASSWORD: "lln@2022"
       MYSQL_DATABASE: "lln-robot2"
@@ -18,13 +19,19 @@ services:
     volumes:
       - mysql_data:/var/lib/mysql
       - ./init.sql:/docker-entrypoint-initdb.d/init.sql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-plln@2022"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
 
   # Redis 缓存
   redis:
-    image: redis:6.2
-    container_name: my-redis
+    image: docker.1ms.run/redis:6.2
+    container_name: wechat-redis
     restart: always
-    network_mode: host
+    ports:
+      - "6379:6379"
     command: redis-server --requirepass "lln@2022"
     volumes:
       - redis_data:/data
@@ -32,17 +39,22 @@ services:
   # 应用服务
   app:
     build: .
-    container_name: my-go-app
+    container_name: wechat-go-app
     restart: always
-    network_mode: host
     ports:
       - "8099:8099"
+      - "6060:6060"
+    environment:
+      DB_HOST: "host.docker.internal"
+      REDIS_HOST: "host.docker.internal"
     volumes:
       - ./log:/app/log
       - ./data:/app/data
     depends_on:
-      - mysql
-      - redis
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_started
 
 volumes:
   mysql_data:
